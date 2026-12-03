@@ -1280,6 +1280,10 @@ button:disabled {
   line-height: 1.45;
 }
 
+.field-hint a {
+  color: var(--accent);
+}
+
 .args-target {
   margin-top: 8px;
 

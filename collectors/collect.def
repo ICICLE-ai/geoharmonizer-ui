@@ -1,0 +1,15 @@
+Bootstrap: docker
+From: python:3.12-slim
+
+%files
+    collectors/collect.py /opt/earth-data-hub/collect.py
+    collectors/collect_planetscope.py /opt/earth-data-hub/collect_planetscope.py
+    collectors/collect_landsat.py /opt/earth-data-hub/collect_landsat.py
+    collectors/collector_io.py /opt/earth-data-hub/collector_io.py
+    collectors/requirements.txt /opt/earth-data-hub/requirements.txt
+
+%post
+    python -m pip install --no-cache-dir -r /opt/earth-data-hub/requirements.txt
+
+%runscript
+    exec python -u /opt/earth-data-hub/collect.py "$@"

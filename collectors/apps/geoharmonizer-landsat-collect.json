@@ -1,0 +1,18 @@
+{
+  "id": "geoharmonizer-landsat-collect",
+  "version": "1.0.0",
+  "description": "Search and download Landsat 8 and 9 Collection 2 Level-2 band GeoTIFFs.",
+  "runtime": "SINGULARITY",
+  "runtimeOptions": ["SINGULARITY_RUN"],
+  "containerImage": "/replace/with/absolute/path/earth-data-hub-collect.sif",
+  "jobType": "BATCH",
+  "strictFileInputs": false,
+  "jobAttributes": {
+    "dynamicExecSystem": false,
+    "execSystemExecDir": "${JobWorkingDir}",
+    "execSystemInputDir": "${JobWorkingDir}",
+    "execSystemOutputDir": "${JobWorkingDir}",
+    "archiveOnAppError": true,
+    "isMpi": false
+  }
+}

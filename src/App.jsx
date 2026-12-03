@@ -74,6 +74,7 @@ function App() {
       patch.cloudMax !== current.cloudMax;
 
     const availabilityInputsChanged =
+      next.source !== current.source ||
       aoiChanged ||
       startDateChanged ||
       endDateChanged ||
