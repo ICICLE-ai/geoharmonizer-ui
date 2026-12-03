@@ -24,7 +24,6 @@ import {
 } from "../../services/availability";
 
 import {
-  APP_ID,
   APP_VERSION,
   buildCollectArgs,
   buildSchedulerOptions,
@@ -37,7 +36,8 @@ import {
 } from "../../services/systems";
 
 import {
-  AVAILABLE_BANDS,
+  COLLECTION_SOURCES,
+  DEFAULT_SOURCE,
 } from "../../state/jobSpec";
 
 import {
@@ -55,6 +55,11 @@ function JobSetupDrawer({
   jobSpec,
   onChange,
 }) {
+  const source = jobSpec.source ?? DEFAULT_SOURCE;
+  const collector = COLLECTION_SOURCES[source];
+  const isSentinel = source === DEFAULT_SOURCE;
+  const isPlanetScope = source === "planetscope";
+
   const [
     checkingAvailability,
     setCheckingAvailability,
@@ -253,10 +258,20 @@ function JobSetupDrawer({
     onChange(patch);
   };
 
+  const selectSource = (source) => {
+    const nextCollector = COLLECTION_SOURCES[source];
+    patchSpec({
+      source,
+      bands: [...nextCollector.defaultBands],
+      maxScenes: nextCollector.maxScenes,
+      output: "",
+      dryRun: source === "planetscope",
+    });
+  };
+
 
   /*
-   * Mirrors what jobs/collect/run.py will accept, so a job is not
-   * sent off just to fail on argument validation.
+   * Validate the options used by the selected collector before submitting.
    */
   const validateForm = () => {
     if (!jobSpec.aoi) {
@@ -297,13 +312,13 @@ function JobSetupDrawer({
     }
 
     if (
-      !Number.isInteger(jobSpec.epsg) ||
-      jobSpec.epsg < 1024
+      isSentinel &&
+      (!Number.isInteger(jobSpec.epsg) || jobSpec.epsg < 1024)
     ) {
       return "EPSG must be a valid numeric code (for example 32617).";
     }
 
-    if (jobSpec.bands.length === 0) {
+    if (collector.availableBands.length > 0 && jobSpec.bands.length === 0) {
       return "Select at least one band.";
     }
 
@@ -315,14 +330,20 @@ function JobSetupDrawer({
     const output = jobSpec.output.trim();
 
     if (!output) {
-      return "Output Zarr store path is required.";
+      return isSentinel
+        ? "Output Zarr store path is required."
+        : "Output directory is required.";
     }
 
     if (/\s/.test(output)) {
       return "Output path cannot contain spaces.";
     }
 
-    if (!/\.zarr$/i.test(output)) {
+    if (output.startsWith("-")) {
+      return "Output path must begin with a directory or file name, ./, or /.";
+    }
+
+    if (isSentinel && !/\.zarr$/i.test(output)) {
       return "Output must be a .zarr store path.";
     }
 
@@ -560,12 +581,6 @@ function JobSetupDrawer({
       return;
     }
 
-    /*
-     * The availability check stays an exploration aid: the collect
-     * entrypoint takes --start/--end, not a list of scene dates, so
-     * picking scenes cannot gate submission.
-     */
-
     setError("");
     setSubmitSuccess(null);
     setSubmitting(true);
@@ -593,6 +608,37 @@ function JobSetupDrawer({
       title="Job Setup"
       icon={SlidersHorizontal}
     >
+      <label className="form-field">
+        <span>Collection type</span>
+        <select
+          value={source}
+          disabled={checkingAvailability || submitting}
+          onChange={(event) => selectSource(event.target.value)}
+        >
+          {Object.entries(COLLECTION_SOURCES).map(([value, { label }]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+      </label>
+
+      {isPlanetScope && (
+        <p className="field-hint">
+          Get your API key from Planet Labs first and set it up on the execution system.
+          A live collection places a clipped surface reflectance order and uses Planet quota.{" "}
+          <a
+            href="https://docs.planet.com/develop/authentication/#obtaining-your-api-key"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Planet API key setup
+          </a>
+        </p>
+      )}
+
+      {source === "landsat" && (
+        <p className="field-hint">Downloads selected bands as full-scene GeoTIFFs.</p>
+      )}
+
       <section className="drawer-section">
         <div className="section-label">
           Selected Area
@@ -760,7 +806,7 @@ function JobSetupDrawer({
         </label>
 
 
-        <label className="form-field">
+        {isSentinel && <label className="form-field">
           <span>
             Target EPSG
           </span>
@@ -778,17 +824,17 @@ function JobSetupDrawer({
               })
             }
           />
-        </label>
+        </label>}
       </div>
 
 
-      <section className="drawer-section">
+      {collector.availableBands.length > 0 && <section className="drawer-section">
         <div className="section-label">
           Bands
         </div>
 
         <div className="band-chips">
-          {AVAILABLE_BANDS.map((band) => {
+          {collector.availableBands.map((band) => {
             const selected =
               jobSpec.bands.includes(band);
 
@@ -811,11 +857,11 @@ function JobSetupDrawer({
             );
           })}
         </div>
-      </section>
+      </section>}
 
 
       <div className="toggle-row">
-        <label className="toggle-field">
+        {isSentinel && <label className="toggle-field">
           <input
             type="checkbox"
             checked={jobSpec.groupSolarDay}
@@ -834,7 +880,7 @@ function JobSetupDrawer({
 
             Off sends --no-group-solar-day
           </span>
-        </label>
+        </label>}
 
 
         <label className="toggle-field">
@@ -853,13 +899,13 @@ function JobSetupDrawer({
               Dry run
             </strong>
 
-            Validate and echo, collect nothing
+            {isSentinel ? "Validate and echo collection arguments" : "Search the catalog and write a scene manifest"}
           </span>
         </label>
       </div>
 
 
-      <button
+      {isSentinel && <button
         type="button"
         className="secondary-button full-width"
         disabled={checkingAvailability}
@@ -881,17 +927,17 @@ function JobSetupDrawer({
             Check Availability
           </>
         )}
-      </button>
+      </button>}
 
 
-      {error && errorSource === "availability" && (
+      {isSentinel && error && errorSource === "availability" && (
         <div className="form-error">
           {error}
         </div>
       )}
 
 
-      {jobSpec.availability && (
+      {isSentinel && jobSpec.availability && (
         <section
           className="drawer-section availability-section"
         >
@@ -954,13 +1000,13 @@ function JobSetupDrawer({
 
       <label className="form-field">
         <span>
-          Output Zarr Store · --output
+          {isSentinel ? "Output Zarr Store" : "Output Directory"} · --output
         </span>
 
         <input
           type="text"
           value={jobSpec.output}
-          placeholder="./output/raw_sentinel_cube.zarr"
+          placeholder={collector.outputExample}
           spellCheck="false"
           onChange={(event) =>
             patchSpec({
@@ -980,7 +1026,7 @@ function JobSetupDrawer({
           <Boxes size={15} />
 
           <div>
-            <strong>{APP_ID}</strong>
+            <strong>{collector.appId}</strong>
 
             <span>
               Tapis app version {APP_VERSION}
@@ -1196,7 +1242,7 @@ function JobSetupDrawer({
         </div>
 
         <div className="args-target">
-          {APP_ID}@{APP_VERSION} →{" "}
+          {collector.appId}@{APP_VERSION} →{" "}
           {jobSpec.systemId || "no system"}
           {jobSpec.queue
             ? ` (${jobSpec.queue})`

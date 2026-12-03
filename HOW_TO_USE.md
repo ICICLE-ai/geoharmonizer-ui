@@ -57,17 +57,19 @@ The selected AOI is used for satellite availability checking and collection job 
 
 Open **Job Setup** after selecting an AOI.
 
-Configure the collection settings based on the satellite imagery you want to retrieve.
+Choose **Sentinel-2**, **PlanetScope**, or **Landsat 8/9** in **Collection type**. Configure the date range, cloud limit, scene limit, and any band options. Use a Zarr store path for Sentinel-2 and an output directory for the other two collections.
+
+For PlanetScope, get your Planet Labs API key first and save it on the HPC execution system as described in the [Planet API key setup](README.md#get-a-planet-api-key-first).
 
 ## Check Satellite Availability
 
-Click **Check Availability** after configuring the collection.
+For Sentinel-2, click **Check Availability** after configuring the collection.
 
 ![Satellite availability results](docs/images/availability.png)
 
 Earth Data Hub displays the number of usable satellite scenes and their acquisition dates.
 
-Review the availability results before submitting the collection job.
+For PlanetScope or Landsat, submit a **Dry run** to search the catalog and write `dry-run.json` to your output directory. Review the scene manifest before submitting a live run.
 
 ## Configure the Tapis Job
 
@@ -146,7 +148,7 @@ The selected AOI can be represented as either a bounding box or exact geometry.
 
 ## Satellite Availability
 
-Before submitting a collection job, Earth Data Hub can check whether satellite imagery is available for the selected AOI and collection settings.
+Earth Data Hub checks Sentinel-2 availability for the selected AOI and collection settings through the GeoHarmonizer service.
 
 ```text
 Earth Data Hub
@@ -158,7 +160,7 @@ GeoHarmonizer Availability Service
 Earth Search STAC
 ```
 
-The available scenes are returned to Earth Data Hub and displayed to the user before job submission.
+Earth Data Hub displays the available Sentinel-2 scenes before job submission. The PlanetScope and Landsat workers search their respective catalogs on the execution system.
 
 ## Tapis Collection Workflow
 
@@ -174,7 +176,7 @@ Tapis Jobs API
 HPC Execution System
       │
       ▼
-geoharmonizer-collect
+Selected collection app
 ```
 
-After submission, the job can be monitored from the **Jobs** page until the collection workflow completes.
+The selected collection type determines the [Tapis app and output format](README.md#submit-a-collection-job). After submission, monitor the job from the **Jobs** page.

@@ -16,12 +16,16 @@ import {
   toAoiFeature,
 } from "../utils/geometry";
 
+import { COLLECTION_SOURCES, DEFAULT_SOURCE } from "../state/jobSpec";
+
 
 export const NOT_AUTHENTICATED = "NOT_AUTHENTICATED";
 
-/* The registered Tapis app this UI submits to. */
-export const APP_ID = "geoharmonizer-collect";
 export const APP_VERSION = "1.0.0";
+
+const collectionAppIds = new Set(
+  Object.values(COLLECTION_SOURCES).map(({ appId }) => appId)
+);
 
 /* Optional resource fields -> Tapis job request keys. */
 const RESOURCE_FIELDS = [
@@ -36,17 +40,27 @@ const RESOURCE_FIELDS = [
 const formatCoordinate = (value) =>
   Number(value.toFixed(6));
 
+/* Tapis inserts appArgs verbatim into the generated shell wrapper. */
+const quoteArg = (value) =>
+  /^[a-zA-Z0-9_./=,-]+$/.test(value)
+    ? value
+    : `'${value.replace(/'/g, `'\\''`)}'`;
+
 
 /*
  * Translates the job spec into the flat argument list that
- * `jobs/collect/run.py` takes — the same arguments the Tapis
- * apptainer image is invoked with. No config file is written.
+ * the selected collector takes when Tapis runs its Apptainer image.
  *
  * Argument order follows the entrypoint's own table so the command
  * reads the way the docs do.
  */
 export function buildCollectArgs(jobSpec) {
   const args = [];
+  const source = jobSpec.source ?? DEFAULT_SOURCE;
+
+  if (source !== DEFAULT_SOURCE) {
+    args.push("--source", source);
+  }
 
   const features =
     jobSpec.aoi?.geojson?.features ?? [];
@@ -55,17 +69,7 @@ export function buildCollectArgs(jobSpec) {
     const feature = toAoiFeature(features);
 
     if (feature) {
-      /*
-       * Tapis inserts appArgs verbatim into the generated bash wrapper,
-       * so raw JSON is shredded by quote removal + brace expansion.
-       * Single-quote it (escaping embedded single quotes) per the Tapis
-       * jobs docs: values must arrive shell-safe from the submitter.
-       */
-      const json = JSON.stringify(feature);
-      args.push(
-        "--aoi-json",
-        `'${json.replace(/'/g, `'\\''`)}'`
-      );
+      args.push("--aoi-json", JSON.stringify(feature));
     }
   } else if (jobSpec.aoi?.bbox) {
     args.push(
@@ -89,11 +93,15 @@ export function buildCollectArgs(jobSpec) {
     String(jobSpec.maxScenes)
   );
 
-  args.push("--epsg", String(jobSpec.epsg));
+  if (source === DEFAULT_SOURCE) {
+    args.push("--epsg", String(jobSpec.epsg));
+  }
 
-  args.push("--bands", jobSpec.bands.join(","));
+  if (COLLECTION_SOURCES[source].availableBands.length) {
+    args.push("--bands", jobSpec.bands.join(","));
+  }
 
-  if (!jobSpec.groupSolarDay) {
+  if (source === DEFAULT_SOURCE && !jobSpec.groupSolarDay) {
     args.push("--no-group-solar-day");
   }
 
@@ -101,7 +109,7 @@ export function buildCollectArgs(jobSpec) {
     args.push("--dry-run");
   }
 
-  return args;
+  return args.map(quoteArg);
 }
 
 
@@ -134,11 +142,12 @@ export function buildSchedulerOptions() {
  * definition and the queue's own defaults.
  */
 export function buildJobRequest(jobSpec) {
+  const { appId } = COLLECTION_SOURCES[jobSpec.source ?? DEFAULT_SOURCE];
   const request = {
     name:
-      outputBaseName(jobSpec.output) || APP_ID,
+      outputBaseName(jobSpec.output) || appId,
 
-    appId: APP_ID,
+    appId,
 
     appVersion: APP_VERSION,
 
@@ -369,12 +378,15 @@ export async function submitJob(jobSpec) {
     }
   );
 
-  if (
-    response.status === 401 ||
-    response.status === 403
-  ) {
+  if (response.status === 401) {
     throw notAuthenticated(
       "Tapis rejected the session — sign in again and resubmit."
+    );
+  }
+
+  if (response.status === 403) {
+    throw new Error(
+      `Tapis denied access to ${request.appId} on ${request.execSystemId}. ${await describeFailure(response)}`
     );
   }
 
@@ -406,7 +418,7 @@ export async function submitJob(jobSpec) {
 
 
 /*
- * The caller's most recent `geoharmonizer-collect` jobs, newest first.
+ * The caller's most recent Earth Data Hub collection jobs, newest first.
  */
 export async function getJobs() {
   const response = await tapisFetch(
@@ -432,7 +444,7 @@ export async function getJobs() {
 
   /*
    * Tapis returns every job the caller has submitted, whatever tool
-   * submitted it. This page only speaks for the collect app, so a job
+   * submitted it. This page only speaks for collection apps, so a job
    * from anything else is another tool's job and is dropped here.
    *
    * appId only, not appId + appVersion: a new version of the app is
@@ -445,7 +457,7 @@ export async function getJobs() {
    */
   return (data?.result ?? [])
     .filter(
-      (job) => job.appId === APP_ID
+      (job) => collectionAppIds.has(job.appId)
     )
     .map(toJobCard);
 }

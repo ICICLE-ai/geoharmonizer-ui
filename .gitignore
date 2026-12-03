@@ -13,6 +13,8 @@ dist-ssr
 *.local
 .env
 .env.local
+__pycache__/
+*.sif
 
 # Editor directories and files
 .vscode/*
